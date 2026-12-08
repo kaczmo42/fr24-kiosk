@@ -1,0 +1,4 @@
+# Repo docelowo działa na Linuksie (Raspberry Pi) — trzymaj LF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary

@@ -1,0 +1,37 @@
+# Usługa systemd dla lokalnego proxy baterii (UPS HAT / INA219).
+#
+# Instalacja na Raspberry Pi:
+#   1. Upewnij się, że battery_proxy.py i Twój INA219.py leżą w TYM SAMYM katalogu
+#      (np. /home/kaczmo/).
+#   2. Skopiuj ten plik:
+#        sudo cp battery-proxy.service /etc/systemd/system/battery-proxy.service
+#   3. Jeśli pliki leżą gdzie indziej, popraw ścieżkę w ExecStart poniżej.
+#   4. Uruchom:
+#        sudo systemctl daemon-reload
+#        sudo systemctl enable --now battery-proxy
+#        sudo systemctl status battery-proxy
+#
+# Test:
+#   curl http://127.0.0.1:5060/api/battery
+#
+# Jeśli Twój UPS HAT używa innego adresu I2C niż 0x42, albo innego napięcia
+# znamionowego baterii, odkomentuj i popraw odpowiednie linie Environment= poniżej.
+
+[Unit]
+Description=Battery (INA219 UPS HAT) local proxy
+After=multi-user.target
+
+[Service]
+# Environment=BATTERY_I2C_ADDR=0x43
+# Environment=BATTERY_MIN_V=6.0
+# Environment=BATTERY_MAX_V=8.4
+ExecStart=/usr/bin/python3 /home/kaczmo/battery_proxy.py
+Restart=always
+RestartSec=5
+Type=simple
+User=kaczmo
+WorkingDirectory=/home/kaczmo
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

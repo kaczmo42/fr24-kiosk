@@ -1,0 +1,12 @@
+[Unit]
+Description=Sterowanie wentylatorem Raspberry Pi (PWM GPIO18, tachometr GPIO23, API 127.0.0.1:5072)
+After=multi-user.target
+
+[Service]
+User=root
+ExecStart=/usr/bin/python3 /home/kaczmo/fan-control-v3.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

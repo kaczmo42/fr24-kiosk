@@ -1,0 +1,13 @@
+[Unit]
+Description=Radar Web Server
+After=network.target
+
+[Service]
+Type=simple
+User=kaczmo
+WorkingDirectory=/home/kaczmo
+ExecStart=/usr/bin/python3 -m http.server 8000 --bind 127.0.0.1
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=OpenSky local proxy (Uraska 29 <-> Lotnisko Wroclaw)
+After=network.target
+
+[Service]
+Type=simple
+User=kaczmo
+WorkingDirectory=/home/kaczmo
+Environment=OPENSKY_CLIENT_ID=l.kaczmarek-api-client
+Environment=OPENSKY_CLIENT_SECRET=TWOJ_CLIENT_SECRET_OPENSKY
+ExecStart=/usr/bin/python3 /home/kaczmo/opensky_proxy.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

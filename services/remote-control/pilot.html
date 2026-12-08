@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#070b12">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<title>LEŚNICA RADAR — pilot</title>
+<style>
+  :root{
+    --bg:#070b12; --panel:#0e1622; --panel-2:#121d2c; --line:#223047;
+    --phosphor:#4fe0a5; --phosphor-dim:#2a7a5c; --sky:#5eb8f5; --text:#eaf1f7; --text-dim:#7d90a6;
+  }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; min-height:100%; background:var(--bg); }
+  body{
+    font-family:'Space Grotesk', system-ui, sans-serif; color:var(--text);
+    padding:16px; padding-bottom:40px; display:flex; flex-direction:column; gap:16px;
+  }
+  h1{
+    font-family:'JetBrains Mono', monospace; font-size:15px; letter-spacing:2px;
+    text-transform:uppercase; color:var(--phosphor); margin:4px 0 0 0;
+  }
+  .conn{ font-family:'JetBrains Mono', monospace; font-size:11px; color:var(--text-dim); display:flex; align-items:center; gap:6px; }
+  .conn .dot{ width:8px; height:8px; border-radius:50%; background:#555; flex-shrink:0; }
+  .conn.ok .dot{ background:var(--phosphor); box-shadow:0 0 6px var(--phosphor); }
+  .conn.bad .dot{ background:#ef5b5b; }
+  .card{
+    background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px;
+    display:flex; flex-direction:column; gap:12px;
+  }
+  .card h2{ margin:0; font-size:12px; letter-spacing:1.5px; text-transform:uppercase; color:var(--text-dim); font-family:'JetBrains Mono', monospace; }
+  .row{ display:flex; align-items:center; gap:12px; }
+  select, button{
+    font-family:'Space Grotesk', sans-serif; font-size:16px; color:var(--text);
+    background:var(--panel-2); border:1px solid var(--line); border-radius:10px;
+    padding:12px 14px;
+  }
+  select{ flex:1; min-width:0; }
+  #playBtn{ width:56px; height:56px; flex-shrink:0; font-size:22px; display:flex; align-items:center; justify-content:center; padding:0; }
+  #playBtn.playing{ color:var(--phosphor); border-color:var(--phosphor-dim); }
+  input[type=range]{ flex:1; accent-color:var(--sky); height:28px; }
+  .status-line{ font-family:'JetBrains Mono', monospace; font-size:12px; color:var(--text-dim); }
+  .status-line .live{ color:var(--sky); }
+  .seg{ display:flex; gap:8px; }
+  .seg button{ flex:1; text-align:center; padding:12px 6px; font-size:13px; }
+  .seg button.active{ color:var(--phosphor); border-color:var(--phosphor-dim); background:rgba(79,224,165,0.08); }
+  .vol-val{ font-family:'JetBrains Mono', monospace; width:38px; text-align:right; flex-shrink:0; }
+  button:active{ transform:scale(0.97); }
+</style>
+</head>
+<body>
+
+  <div>
+    <h1>LEŚNICA RADAR — pilot</h1>
+    <div class="conn" id="conn"><span class="dot"></span><span id="connText">łączenie…</span></div>
+  </div>
+
+  <div class="card">
+    <h2>Radio</h2>
+    <div class="row">
+      <div id="playBtn">▶</div>
+      <select id="stationSelect"><option>ładowanie…</option></select>
+    </div>
+    <div class="row">
+      <span>🔊</span>
+      <input type="range" id="volume" min="0" max="100" value="70">
+      <span class="vol-val" id="volVal">70</span>
+    </div>
+    <div class="status-line" id="statusLine">—</div>
+  </div>
+
+  <div class="card">
+    <h2>Jasność ekranu (tryb nocny)</h2>
+    <div class="seg">
+      <button data-val="auto" class="active">Auto</button>
+      <button data-val="dark">Ciemno</button>
+      <button data-val="bright">Jasno</button>
+    </div>
+    <div class="status-line">Auto = harmonogram z kiosku (23:00–7:00 po bezczynności). Ciemno/Jasno wymusza stan niezależnie od pory.</div>
+  </div>
+
+<script>
+(function(){
+  const connEl = document.getElementById('conn');
+  const connTextEl = document.getElementById('connText');
+  const playBtn = document.getElementById('playBtn');
+  const stationSelect = document.getElementById('stationSelect');
+  const volume = document.getElementById('volume');
+  const volVal = document.getElementById('volVal');
+  const statusLine = document.getElementById('statusLine');
+  const segButtons = document.querySelectorAll('.seg button');
+
+  let ws = null;
+  let stations = [];
+  let applyingRemoteState = false; // blokuje pętlę zwrotną przy odtwarzaniu stanu z serwera
+
+  function setConn(ok, text){
+    connEl.className = 'conn ' + (ok ? 'ok' : 'bad');
+    connTextEl.textContent = text;
+  }
+
+  function send(msg){
+    if (ws && ws.readyState === WebSocket.OPEN){
+      ws.send(JSON.stringify(msg));
+    }
+  }
+
+  function applyState(s){
+    applyingRemoteState = true;
+
+    if (Array.isArray(s.stations) && s.stations.length && s.stations.length !== stations.length){
+      stations = s.stations;
+      stationSelect.innerHTML = stations.map((name, i) => '<option value="' + i + '">' + name + '</option>').join('');
+    }
+    if (typeof s.stationIndex === 'number' && stationSelect.value != s.stationIndex){
+      stationSelect.value = s.stationIndex;
+    }
+    if (typeof s.volume === 'number'){
+      volume.value = s.volume;
+      volVal.textContent = s.volume;
+    }
+    if (typeof s.playing === 'boolean'){
+      playBtn.textContent = s.playing ? '⏸' : '▶';
+      playBtn.classList.toggle('playing', s.playing);
+    }
+    if (s.status){
+      statusLine.innerHTML = 'Status: <span class="' + (s.status === 'na żywo' ? 'live' : '') + '">' + s.status + '</span>'
+        + (s.night ? ' · ekran przyciemniony' : '');
+    }
+    segButtons.forEach(b => {
+      const isActive = (b.dataset.val === 'auto' && s.nightOverride === null)
+        || (b.dataset.val === 'dark' && s.nightOverride === true)
+        || (b.dataset.val === 'bright' && s.nightOverride === false);
+      b.classList.toggle('active', isActive);
+    });
+
+    applyingRemoteState = false;
+  }
+
+  function connect(){
+    ws = new WebSocket('ws://' + location.host + '/ws?role=pilot');
+    ws.addEventListener('open', () => setConn(true, 'połączono'));
+    ws.addEventListener('close', () => { setConn(false, 'rozłączono — ponawiam…'); setTimeout(connect, 3000); });
+    ws.addEventListener('error', () => { try { ws.close(); } catch(e){} });
+    ws.addEventListener('message', (ev) => {
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch(e){ return; }
+      if (msg.type === 'state') applyState(msg);
+    });
+  }
+  connect();
+
+  playBtn.addEventListener('click', () => send({ type:'cmd', action:'toggle' }));
+
+  stationSelect.addEventListener('change', () => {
+    if (applyingRemoteState) return;
+    send({ type:'cmd', action:'selectStation', index: parseInt(stationSelect.value, 10) });
+  });
+
+  volume.addEventListener('input', () => {
+    volVal.textContent = volume.value;
+    if (applyingRemoteState) return;
+    send({ type:'cmd', action:'setVolume', value: parseInt(volume.value, 10) });
+  });
+
+  segButtons.forEach(b => {
+    b.addEventListener('click', () => {
+      const map = { auto: null, dark: true, bright: false };
+      send({ type:'cmd', action:'setNightOverride', value: map[b.dataset.val] });
+    });
+  });
+
+  if ('serviceWorker' in navigator){
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
+})();
+</script>
+</body>
+</html>

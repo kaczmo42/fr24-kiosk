@@ -1,0 +1,11 @@
+[Unit]
+Description=UPS Battery Monitor and Shutdown
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/ups_shutdown.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,25 @@
+# Pythona
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Sekrety i stan lokalny
+.env
+token.json
+token.json.tmp
+*.pem
+*.key
+
+# Kopie roboczych wersji
+*.bak
+*.bak-*
+*.orig
+
+# Logi i pliki tymczasowe
+*.log
+*.out
+*.tmp
+
+# System
+.DS_Store
+Thumbs.db
