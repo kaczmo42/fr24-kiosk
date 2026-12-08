@@ -791,6 +791,14 @@
   #controls{ right:auto; left:calc(358px + (100% - 786px) / 2); bottom:22px; transform:translateX(-50%); gap:6px; padding:5px; border-radius:26px; background:#0B0F14; border:1px solid #1F3340; }
   .ctl-btn{ width:42px; height:42px; border-radius:21px; background:#141A22; color:#E6F1F5; border:0; font-size:20px; }
   .ctl-btn.small{ font-size:17px; }
+
+  /* Repo: na laptopie (ekran węższy niż kiosk) belka jest o połowę mniejsza,
+     żeby nie zasłaniała mapy ani wskaźnika wiatru w kafelku pogody. */
+  @media (min-width: 901px) and (max-width: 1500px){
+    #controls{ gap:5px; padding:4px; bottom:16px; border-radius:20px; }
+    .ctl-btn{ width:32px; height:32px; border-radius:16px; font-size:16px; }
+    .ctl-btn.small{ font-size:13px; }
+  }
   #toast{ bottom:84px; background:#E6F1F5; color:#0B0F14; }
 
   #radio-logo-wrap{ display:none !important; }
