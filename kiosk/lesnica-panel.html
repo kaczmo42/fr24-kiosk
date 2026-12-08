@@ -1265,8 +1265,7 @@
   <div id="map-attrib">
     <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a> ·
     <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a> ·
-    <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">Weather data by RainViewer</a> ·
-    <a href="https://openweathermap.org/" target="_blank" rel="noopener">or OpenWeatherMap</a>
+    <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">Weather data by RainViewer</a>
   </div>
 
   <div id="controls">
@@ -1275,11 +1274,10 @@
     <div class="ctl-btn" id="btn-refresh" title="Odśwież teraz">⟳</div>
     <div class="ctl-btn small" id="btn-pause" title="Pauza / wznów">⏸</div>
     <div class="ctl-btn small" id="btn-trails" title="Pokaż/ukryj ślady lotu">〜</div>
-    <div class="ctl-btn small" id="btn-radar" title="Radar opadów: wyłączony → RainViewer → OpenWeatherMap → oba naraz">☔</div>
+    <div class="ctl-btn small" id="btn-radar" title="Radar opadów: wyłączony → RainViewer">☔</div>
     <div class="ctl-btn small" id="btn-trams" title="Tramwaje MPK na żywo (numer linii nad każdym)"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="13" rx="3"/><path d="M5 11h14M9 4V2M15 4V2M8 21l2-4M16 21l-2-4"/><circle cx="9" cy="14" r=".8" fill="currentColor"/><circle cx="15" cy="14" r=".8" fill="currentColor"/></svg></div>
     <div class="ctl-btn small" id="btn-trains" title="Pociągi na żywo (linia i opóźnienie nad każdym)"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="14" rx="3"/><path d="M6 11h12M9 21l2-4M15 21l-2-4"/><circle cx="9.5" cy="14" r=".8" fill="currentColor"/><circle cx="14.5" cy="14" r=".8" fill="currentColor"/></svg></div>
     <div class="ctl-btn small" id="btn-traffic" title="Korki na drogach (czerwone odcinki, TomTom)"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="20" rx="3"/><circle cx="12" cy="7" r="1.6" fill="#ff453a" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="#ffb454" stroke="none"/><circle cx="12" cy="17" r="1.6" fill="#30d158" stroke="none"/></svg></div>
-    <div class="ctl-btn small" id="btn-lightning" title="Pioruny (Xweather, ostatnie 5 min)">⚡</div>
     <div class="ctl-btn small" id="home-fly" title="Wróć do widoku regionu">⌂</div>
   </div>
 </main>
@@ -1541,7 +1539,6 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
     centerMarker.setLatLng([lat, lon]);
     centerCircle.setLatLng([lat, lon]);
     updatePin('');
-    if (typeof lightningOn !== 'undefined' && lightningOn) refreshLightning();
     map.flyTo([lat, lon], 9, {duration: 0.6});
     showToast('Punkt bazowy: ' + lat.toFixed(3) + ', ' + lon.toFixed(3));
     countdown = 1;                       // od razu pobierz loty z nowego obszaru
@@ -2343,7 +2340,8 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
     });
     const traffic = new TrafficLayer('', { pane: 'trafficPane', maxZoom: 20, maxNativeZoom: 18, opacity: 0.95, updateWhenIdle: true, keepBuffer: 1, bounds: L.latLng(HOME.lat, HOME.lon).toBounds(42000) });
     const btn = document.getElementById('btn-traffic');
-    let on = true; try { on = localStorage.getItem('trafficOn') !== '0'; } catch (e) {}
+    // TomTom wymaga wlasnego klucza (~/.tomtom-key) — domyslnie wylaczone w tym repo.
+    let on = false; try { on = localStorage.getItem('trafficOn') === '1'; } catch (e) {}
     function apply(){ if (on){ traffic.addTo(map); } else { map.removeLayer(traffic); } btn.style.opacity = on ? '1' : '.45'; btn.style.boxShadow = on ? '0 0 0 2px #ff453a inset' : ''; }
     btn.addEventListener('click', function(){ on = !on; try { localStorage.setItem('trafficOn', on ? '1' : '0'); } catch (e) {} apply(); });
     apply();
@@ -2882,7 +2880,7 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
     function onDay(){
       if (trailsVisible) Object.values(trails).forEach(function(l){ try { map.addLayer(l); } catch (e) {} });
       try { fetchStates(); } catch (e) {}
-      try { if (typeof applyMode === 'function') applyMode(); } catch (e) {}   // chmury / radar / pioruny od nowa
+      try { if (typeof applyMode === 'function') applyMode(); } catch (e) {}   // chmury / radar od nowa
       try { if (map && map.invalidateSize) map.invalidateSize(); } catch (e) {}
     }
     new MutationObserver(function(){
@@ -2929,14 +2927,12 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
     poll(); setInterval(poll, 4000);
   })();
 
-  /* ============ RADAR OPADÓW: RainViewer + OpenWeatherMap (niezależne odświeżanie) ============ */
+  /* ============ RADAR OPADÓW: RainViewer (dane publiczne, bez klucza API) ============ */
   try {
   const RAINVIEWER_API = 'https://api.rainviewer.com/public/weather-maps.json';
-  const OWM_API_KEY = 'TWOJ_KLUCZ_OPENWEATHERMAP';
   const RV_REFRESH_MS = 5 * 60 * 1000;   // RainViewer faktycznie aktualizuje dane co ~5 min
-  const OWM_REFRESH_MS = 5 * 60 * 1000; // kafelki OWM aktualizują się co 5  min
-  const RADAR_MODES = ['off', 'rainviewer', 'openweathermap', 'both'];
-  const RADAR_LABELS = { rainviewer: 'RainViewer', openweathermap: 'OpenWeatherMap', both: 'RainViewer + OpenWeatherMap' };
+  const RADAR_MODES = ['off', 'rainviewer'];
+  const RADAR_LABELS = { rainviewer: 'RainViewer' };
 
   /* ---- warstwa pogodowa jako jedna płynna tafla (bez szwów między kafelkami, widoczna przy każdym zbliżeniu) ----
      Kafelki źródłowe (zoom <= nativeZoom) są składane w jeden obraz i rysowane jednym wywołaniem drawImage,
@@ -3042,14 +3038,13 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
     it[0]._swapTile(it[1], done);
   };
 
-  let radarModeIdx = 3; // domyślnie 'both' — RainViewer + OpenWeatherMap włączone od razu przy starcie
-  let rvLayer = null, owmLayer = null, owmCloudsLayer = null;
-  let rvTimer = null, owmTimer = null;
+  let radarModeIdx = 1; // domyślnie 'rainviewer' — dane publiczne, bez klucza, włączone od startu
+  let rvLayer = null;
+  let rvTimer = null;
   const radarBtn = document.getElementById('btn-radar');
 
   function currentMode(){ return RADAR_MODES[radarModeIdx]; }
   function wantsRV(mode){ return mode === 'rainviewer' || mode === 'both'; }
-  function wantsOWM(mode){ return mode === 'openweathermap' || mode === 'both'; }
 
   async function refreshRV(){
     if (document.body.classList.contains('night-mode')) return;
@@ -3071,47 +3066,19 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
     }
   }
 
-  function refreshOWM(){
-    if (document.body.classList.contains('night-mode')) return;
-    // parametr zmienia się co ok. 10 min (nie za każdym razem), żeby ominąć cache przeglądarki
-    const bucket = Math.floor(Date.now() / OWM_REFRESH_MS);
-    const cloudsUrl = 'https://tile.openweathermap.org/map/clouds_new/{z}/{x}/{y}.png?appid=' + OWM_API_KEY + '&v=' + bucket;
-    const precipUrl = 'https://tile.openweathermap.org/map/precipitation_new/{z}/{x}/{y}.png?appid=' + OWM_API_KEY + '&v=' + bucket;
-    if (owmCloudsLayer && owmCloudsLayer._map && owmLayer && owmLayer._map && wantsOWM(currentMode())){
-      owmCloudsLayer.refresh(cloudsUrl); owmLayer.refresh(precipUrl); return;   // podmiana kafelków po kolei
-    }
-    const newCloudsLayer = new L.MosaicLayer(cloudsUrl, { opacity: 0.25, nativeZoom: 9, paneName: 'wxClouds', paneZ: 300 });
-    const newPrecipLayer = new L.MosaicLayer(precipUrl, { opacity: 0.65, nativeZoom: 9, paneName: 'wxPrecip', paneZ: 301 });
-    if (owmCloudsLayer) map.removeLayer(owmCloudsLayer);
-    if (owmLayer) map.removeLayer(owmLayer);
-    owmCloudsLayer = newCloudsLayer;
-    owmLayer = newPrecipLayer;
-    if (wantsOWM(currentMode())){
-      owmCloudsLayer.addTo(map);
-      owmLayer.addTo(map);
-    }
-  }
-
   function stopTimers(){
     if (rvTimer){ clearInterval(rvTimer); rvTimer = null; }
-    if (owmTimer){ clearInterval(owmTimer); owmTimer = null; }
   }
 
   function applyMode(){
     stopTimers();
     const mode = currentMode();
     if (rvLayer) map.removeLayer(rvLayer);
-    if (owmLayer) map.removeLayer(owmLayer);
-    if (owmCloudsLayer) map.removeLayer(owmCloudsLayer);
     radarBtn.classList.toggle('on', mode !== 'off');
 
     if (wantsRV(mode)){
       refreshRV();
       rvTimer = setInterval(refreshRV, RV_REFRESH_MS);
-    }
-    if (wantsOWM(mode)){
-      refreshOWM();
-      owmTimer = setInterval(refreshOWM, OWM_REFRESH_MS);
     }
     showToast(mode === 'off' ? 'Radar opadów wyłączony.' : 'Radar opadów: ' + RADAR_LABELS[mode] + '.');
   }
@@ -3125,86 +3092,6 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
   }
   } catch (radarInitErr){
     console.error('Radar init error:', radarInitErr);
-  }
-
-  /* ============ PIORUNY (Xweather, wymaga darmowego client_id + client_secret) ============ */
-  // 1. Załóż darmowe konto na https://www.xweather.com (15 000 zapytań/mies., bez karty).
-  // 2. W panelu znajdziesz client_id oraz client_secret — wklej oba poniżej.
-  try {
-  const XWEATHER_CLIENT_ID = 'TWOJ_CLIENT_ID_XWEATHER';
-  const XWEATHER_CLIENT_SECRET = 'TWOJ_CLIENT_SECRET_XWEATHER';
-  const LIGHTNING_REFRESH_MS = 3 * 60 * 1000; // co 3 minuty — bezpiecznie mieści się w darmowym limicie 15 000/mies.
-  const LIGHTNING_MAX_AGE_S = 20 * 60; // pokazuj kropki z ostatnich 20 minut
-
-  let lightningOn = false;
-  let lightningAnnounce = false;
-  let lightningTimer = null;
-  const lightningLayer = L.layerGroup();
-  const lightningBtn = document.getElementById('btn-lightning');
-
-  async function refreshLightning(){
-    if (document.body.classList.contains('night-mode')) return;
-    if (!XWEATHER_CLIENT_ID || XWEATHER_CLIENT_ID === 'WKLEJ_TUTAJ_CLIENT_ID'){
-      showToast('Wklej client_id / client_secret Xweather w kodzie.');
-      return;
-    }
-    try {
-      const url = 'https://data.api.xweather.com/lightning/closest?p=' + HOME.lat + ',' + HOME.lon +
-        '&radius=100km&limit=300&client_id=' + XWEATHER_CLIENT_ID + '&client_secret=' + XWEATHER_CLIENT_SECRET;
-      const res = await fetch(url);
-      const data = await res.json();
-      if (!data.success) throw new Error((data.error && data.error.description) || 'błąd API');
-
-      lightningLayer.clearLayers();
-      if (lightningAnnounce){ lightningAnnounce = false; showToast((data.response || []).length ? 'Pioruny: ' + data.response.length + ' wyładowań w promieniu 100 km.' : 'Pioruny: brak wyładowań w promieniu 100 km (ostatnie 20 min).'); }
-      (data.response || []).forEach(strike => {
-        const ageS = (strike.ob && strike.ob.age) || 0;
-        if (ageS > LIGHTNING_MAX_AGE_S) return;
-        const opacity = Math.max(0.15, 1 - ageS / LIGHTNING_MAX_AGE_S);
-        const type = strike.ob && strike.ob.pulse ? strike.ob.pulse.type : '?';
-        const amp = strike.ob && strike.ob.pulse ? strike.ob.pulse.peakamp : null;
-        const dot = L.circleMarker([strike.loc.lat, strike.loc.long], {
-          radius: 6,
-          weight: 1,
-          color: '#ff7a59',
-          fillColor: '#ffe066',
-          fillOpacity: opacity,
-          opacity: opacity
-        }).bindPopup(
-          '<div class="popup-title">⚡ Wyładowanie</div>' +
-          '<div class="popup-grid">' +
-            '<span class="k">Typ</span><span class="v">' + (type === 'cg' ? 'Chmura-ziemia' : 'Wewnątrzchmurowe') + '</span>' +
-            '<span class="k">Prąd szczytowy</span><span class="v">' + (amp !== null ? amp + ' A' : '—') + '</span>' +
-            '<span class="k">Wiek</span><span class="v">' + Math.round(ageS) + ' s temu</span>' +
-          '</div>'
-        );
-        lightningLayer.addLayer(dot);
-      });
-    } catch (err){
-      showToast('Dane o piorunach niedostępne.');
-    }
-  }
-
-  if (lightningBtn){
-    lightningBtn.addEventListener('click', () => {
-      lightningOn = !lightningOn;
-      lightningBtn.classList.toggle('on', lightningOn);
-      if (lightningOn){
-        lightningLayer.addTo(map);
-        lightningAnnounce = true;
-        refreshLightning();
-        lightningTimer = setInterval(refreshLightning, LIGHTNING_REFRESH_MS);
-        showToast('Pioruny włączone.');
-      } else {
-        if (lightningTimer) clearInterval(lightningTimer);
-        lightningLayer.clearLayers();
-        map.removeLayer(lightningLayer);
-        showToast('Pioruny wyłączone.');
-      }
-    });
-  }
-  } catch (lightningInitErr){
-    console.error('Lightning init error:', lightningInitErr);
   }
 
   /* ============ WYŁĄCZANIE SYSTEMU (potwierdzenie -> bezpieczne zamknięcie) ============ */
@@ -3799,138 +3686,12 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
           '&daily=sunrise,sunset&timezone=auto&forecast_days=3', 8000);
         if (res.ok) j = await res.json();
       } catch (e) {}
-      if (!j){   // open-meteo 429/niedostępny: godziny słońca z fallbacku OWM
-        const fb = window.__wx;
-        if (fb && fb.daily && fb.daily.sunrise) j = { daily: { time: fb.daily.time, sunrise: fb.daily.sunrise, sunset: fb.daily.sunset } };
-      }
       if (!j) return;
       sunCache = { key: sunKey(), t: Date.now(), d: j.daily.time.map((_, i) => ({ r: String(j.daily.sunrise[i]).slice(11, 16), s: String(j.daily.sunset[i]).slice(11, 16) })) };
       applySun();
     } catch (e) {}
   }
 
-
-  /* ---- Fallback pogody: OpenWeatherMap ----
-     api.open-meteo.com potrafi zwrócić 429 (dzienny limit zapytań na IP),
-     a wtedy panel pogody zostawał pusty. W takim razie pobieramy te same
-     dane z OWM (klucz już jest w pliku, do kafelków mapy) i zwracamy je
-     w formacie odpowiedzi open-meteo, dzięki czemu ikony, opisy WMO
-     i cały układ panelu działają bez żadnych zmian. */
-  const WX_OWM_BASE = 'https://api.openweathermap.org/data/2.5/';
-  // OWM_API_KEY bywa zadeklarowany w innym zasięgu niż ten kod, więc
-  // bierzemy go ostrożnie, a gdy jest niedostępny — używamy tej samej
-  // wartości, która i tak jest wpisana w tym pliku (kafelki mapy).
-  function wxOwmQuery(){
-    let k = '';
-    try { k = OWM_API_KEY; } catch (e) {}
-    if (!k) k = 'TWOJ_KLUCZ_OPENWEATHERMAP';
-    return 'lat=' + HOME.lat + '&lon=' + HOME.lon + '&units=metric&lang=pl&appid=' + k;
-  }
-
-  function owmCodeToWmo(id){
-    if (id >= 200 && id < 300) return id >= 211 ? 96 : 95;
-    if (id >= 300 && id < 400) return id < 310 ? 51 : 53;
-    if (id >= 500 && id < 600){
-      if (id === 500) return 61;
-      if (id === 501) return 63;
-      if (id === 511) return 66;
-      if (id >= 502 && id <= 504) return 65;
-      if (id >= 520 && id <= 522) return 80;
-      if (id >= 523) return 82;
-      return 61;
-    }
-    if (id >= 600 && id < 700) return id <= 602 ? 73 : 71;
-    if (id >= 700 && id < 800) return 45;
-    if (id === 800) return 0;
-    if (id === 801) return 1;
-    if (id === 802) return 2;
-    return 3;
-  }
-
-  // znacznik czasu w czasie LOKALNYM — open-meteo też zwraca lokalny,
-  // a kod niżej robi new Date(...) i czyta z tego godzinę
-  function wxLocalStamp(d, withTime){
-    const p = n => String(n).padStart(2, '0');
-    const day = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
-    return withTime ? day + 'T' + p(d.getHours()) + ':' + p(d.getMinutes()) : day;
-  }
-
-  async function fetchWeatherFromOWM(){
-    const [rc, rf] = await Promise.all([
-      fetchWithTimeout(WX_OWM_BASE + 'weather?' + wxOwmQuery(), 8000),
-      fetchWithTimeout(WX_OWM_BASE + 'forecast?' + wxOwmQuery(), 8000)
-    ]);
-    if (!rc.ok || !rf.ok) throw new Error('OWM HTTP ' + (rc.ok ? rf.status : rc.status));
-    const cur = await rc.json();
-    const fc = await rf.json();
-    const now = new Date();
-    const kmh = v => Math.round((v || 0) * 3.6);
-
-    const hourly = {
-      time: [], temperature_2m: [], weather_code: [], precipitation_probability: [],
-      is_day: [], wind_speed_10m: [], wind_gusts_10m: [], wind_direction_10m: []
-    };
-    const perDay = new Map();
-
-    (fc.list || []).forEach(step => {
-      const code = owmCodeToWmo(step.weather[0].id);
-      const pop = Math.round((step.pop || 0) * 100);
-      const night = String(step.weather[0].icon).indexOf('n') > -1 ? 0 : 1;
-      // OWM daje krok 3-godzinny — rozciągamy go na 3 godziny, żeby
-      // wyszukiwanie godziny 03:00 ("W nocy") nadal działało
-      for (let k = 0; k < 3; k++){
-        const t = new Date((step.dt + k * 3600) * 1000);
-        hourly.time.push(wxLocalStamp(t, true));
-        hourly.temperature_2m.push(step.main.temp);
-        hourly.weather_code.push(code);
-        hourly.precipitation_probability.push(pop);
-        hourly.is_day.push(t.getHours() >= 7 && t.getHours() < 17 ? 1 : 0);
-        hourly.wind_speed_10m.push(kmh(step.wind && step.wind.speed));
-        hourly.wind_gusts_10m.push(kmh(step.wind && step.wind.gust));
-        hourly.wind_direction_10m.push(step.wind ? step.wind.deg : 0);
-        const key = wxLocalStamp(t, false);
-        const d = perDay.get(key) || { max: -99, min: 99, pop: 0, wmax: 0, gmax: 0, noon: null, noonDir: null };
-        d.max = Math.max(d.max, step.main.temp);
-        d.min = Math.min(d.min, step.main.temp);
-        d.pop = Math.max(d.pop, pop);
-        d.wmax = Math.max(d.wmax, kmh(step.wind && step.wind.speed));
-        d.gmax = Math.max(d.gmax, kmh(step.wind && step.wind.gust));
-        if (t.getHours() === 12 && d.noon === null){ d.noon = code; d.noonDir = step.wind ? step.wind.deg : 0; }
-        perDay.set(key, d);
-      }
-    });
-
-    const dates = Array.from(perDay.keys()).sort().slice(0, 3);
-    const sr = cur.sys && cur.sys.sunrise ? wxLocalStamp(new Date(cur.sys.sunrise * 1000), true) : wxLocalStamp(now, true);
-    const ss = cur.sys && cur.sys.sunset ? wxLocalStamp(new Date(cur.sys.sunset * 1000), true) : wxLocalStamp(now, true);
-
-    return {
-      current: {
-        time: wxLocalStamp(now, true),
-        temperature_2m: cur.main.temp,
-        apparent_temperature: cur.main.feels_like,
-        relative_humidity_2m: cur.main.humidity,
-        wind_speed_10m: kmh(cur.wind && cur.wind.speed),
-        wind_gusts_10m: kmh(cur.wind && cur.wind.gust),
-        wind_direction_10m: cur.wind ? cur.wind.deg : 0,
-        weather_code: owmCodeToWmo(cur.weather[0].id),
-        is_day: String(cur.weather[0].icon).indexOf('n') > -1 ? 0 : 1
-      },
-      hourly: hourly,
-      daily: {
-        time: dates,
-        weather_code: dates.map(k => perDay.get(k).noon != null ? perDay.get(k).noon : 3),
-        temperature_2m_max: dates.map(k => perDay.get(k).max),
-        temperature_2m_min: dates.map(k => perDay.get(k).min),
-        precipitation_probability_max: dates.map(k => perDay.get(k).pop),
-        sunrise: dates.map(() => sr),
-        sunset: dates.map(() => ss),
-        wind_speed_10m_max: dates.map(k => perDay.get(k).wmax),
-        wind_gusts_10m_max: dates.map(k => perDay.get(k).gmax),
-        wind_direction_10m_dominant: dates.map(k => perDay.get(k).noonDir != null ? perDay.get(k).noonDir : 0)
-      }
-    };
-  }
 
   async function fetchWeather(){
     const el = document.getElementById('weather-widget');
@@ -3948,8 +3709,8 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
         if (!res.ok) throw new Error('HTTP ' + res.status);
         w = await res.json();
       } catch (omErr){
-        // open-meteo niedostępny (np. 429 - dobowy limit na IP): to samo z OWM
-        w = await fetchWeatherFromOWM();
+        showToast('Pogoda: Open-Meteo chwilowo niedostępny.');
+        return;
       }
       try {   // zachmurzenie: mediana z kilku modeli (aktualnie, godzinowo i dziennie) zamiast jednego
         if (window.WxBlend) await WxBlend.patch(HOME.lat, HOME.lon, w);
@@ -4433,7 +4194,6 @@ function selectStation(idx){
         { name: "Radio Deluxe Easy", url: "https://audiostreams.deluxemusic.tv/easy/mp3-128/audiostreams.deluxemusic.tv/" },
         { name: "MyNoise Pure Nature", url: "https://purenature-mynoise.radioca.st/stream" }
       ];
-      RELAX_STATIONS.push({ name: "♪ Spotify (Kiosk Leśnica)", url: "http://127.0.0.1:5071/stream.wav" });
       RELAX_STATIONS.forEach(e => usable.push({ name: e.name, url: e.url, url_resolved: e.url, favicon: '' }));
 
       // Baza radio-browser czasem zgłasza tę samą, prawdziwą stację dwa razy

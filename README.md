@@ -1,20 +1,41 @@
-# FR24 / LEŚNICA — kiosk radarowy na Raspberry Pi
+# FR24 / LEŚNICA — kiosk radarowy na Raspberry Pi (wersja darmowa)
 
 Panel naścienny (kiosk Chromium) pokazujący w jednym układzie: radar lotów ADS-B,
-pociągi i tramwaje w okolicy, pogodę i animowaną panoramę gór, radio internetowe
-ze wskaźnikiem VU, status UPS HAT (bateria INA219) oraz temperatury i obroty
-dwóch wentylatorów. Do tego pilot z telefonu przez WebSocket.
+pociągi i tramwaje w okolicy, pogodę i animowaną panoramę gór oraz radio
+internetowe ze wskaźnikiem VU. Dodatkowo — jeśli masz sprzęt — status UPS HAT
+(bateria INA219) i obroty dwóch wentylatorów.
 
-Snapshot działającej instalacji — nie jest to projekt „od zera do bohatera”,
-tylko kod, który faktycznie chodzi na urządzeniu.
+**Wszystkie dane pochodzą z publicznych, bezpłatnych źródeł — do uruchomienia
+lotów, pogody i radia nie potrzebujesz żadnego klucza API ani konta.**
 
-## Sprzęt
+## Skąd są dane
+
+| Funkcja | Źródło | Koszt / klucz |
+|---------|--------|---------------|
+| Loty (radar ADS-B) | `opendata.adsb.fi` | darmowe, bez klucza |
+| Pogoda, prognoza, wschód/zachód słońca | `api.open-meteo.com` | darmowe, bez klucza |
+| Radar opadów | `api.rainviewer.com` | darmowe, bez klucza |
+| Radio internetowe (lista stacji) | Radio Browser (`all.api.radio-browser.info`) | darmowe, bez klucza |
+| Tramwaje i pociągi | `api.zbiorkom.live` (otwarte API, Wrocław/PKP) | darmowe, bez klucza |
+| METAR lotniska EPWR | `aviationweather.gov` | darmowe, bez klucza |
+| Kafelki mapy | CARTO `dark_all`, OpenRailwayMap | publiczny klucz Carto w kodzie strony |
+
+Czego **nie ma** w tej wersji (bo wymaga konta lub opłaty): pioruny (Xweather),
+kafelki chmur/opadów OpenWeatherMap i korki TomTom. Panel nie pyta o nie i nie
+wysyła żadnych kluczy.
+
+Moduł `services/spotify-bridge/` jest **opcjonalny** — wymaga darmowego konta
+Spotify, `librespot` i logowania OAuth. Radio działa bez niego; wpis „Spotify"
+usunięto z listy stacji, żeby nic nie wisiało martwe.
+
+## Sprzęt (opcjonalny poza samym Pi)
 
 - Raspberry Pi (Raspberry Pi OS) z ekranem kioskowym ~1280×400
   (strona projektowana na viewport CSS 1643×515, skalowanie przez `--k`)
-- UPS HAT z układem INA219 (napięcie, prąd, procent naładowania)
-- 2 wentylatory: PWM na GPIO18, tachometr na GPIO23
-- DHT22 / czujnik klimatu (temperatura i wilgotność w pomieszczeniu)
+- UPS HAT z INA219 (napięcie, prąd, procent naładowania) — bez niego panel
+  pokazuje „—" w kaflu baterii
+- 2 wentylatory: PWM na GPIO18 i GPIO13, tachometr na GPIO23/24
+- DHT11 przez sterownik IIO na GPIO22 (temperatura i wilgotność w pokoju)
 
 ## Struktura
 
@@ -24,35 +45,35 @@ kiosk/                     # UI serwowane statycznie (http.server :8000)
   lesnica-decks.js         # talerze / kaseta / gramofon (animacje odtwarzacza)
   lesnica-gory.js          # animowana panorama gór z pogodą
   vu-fr24.js               # wskaźnik VU i spektrum
-  wx-meteo.js              # prognoza (Open-Meteo)
+  wx-meteo.js              # dostęp do Open-Meteo
   wx-icons.js              # ikony pogody
   wx-blend.js              # mieszanie warunków / efekty
   leaflet.min.js/.css      # Leaflet 1.9 (BSD-2-Clause)
 
 services/
-  remote-control/server.py # API + WebSocket dla pilota (:5070)
+  opensky_proxy.py         # loty: adsb.fi -> format OpenSky (:5057), bez klucza
+  remote-control/server.py # API panelu + WebSocket pilota (:5070)
   remote-control/pilot.html# strona pilota z telefonu
-  spotify-bridge/bridge.py # mostek Spotify: strumień WAV + sterowanie (:5071)
-  opensky_proxy.py         # lokalne proxy ADS-B / OpenSky (:5057)
-  battery_proxy.py         # odczyt UPS HAT przez INA219 (:5063)
-  fan-control-v3.py        # regulator PWM + odczyt tachometru (:5072)
-  fan-monitor.py           # metryki CPU/temp/RPM dla panelu (:5073)
-  fan_model.py, fan_policy.py # model termiczny używany przez fan-control
+  battery_proxy.py         # UPS HAT przez INA219 (:5063) — wymaga sprzętu
+  fan-control-v3.py        # regulator PWM + tachometr (:5072) — wymaga sprzętu
+  fan-monitor.py           # metryki CPU/temp/RPM (:5073)
+  fan_model.py, fan_policy.py
   INA219.py                # sterownik układu INA219 (smbus)
-  systemd/                 # unity systemd dla powyższych
+  spotify-bridge/bridge.py # OPCJONALNY mostek Spotify (:5071)
+  systemd/                 # unity systemd
 ```
 
 ## Porty (wszystkie na loopback)
 
-| Port | Proces | Rola |
-|------|--------|------|
-| 8000 | `python3 -m http.server` (`radar-web.service`) | statyczne UI kiosku |
-| 5070 | `remote-control/server.py` | API panelu (pogoda, pociągi, tramwaje, klimat, statystyki, BT, IP, EQ) + WebSocket pilota |
-| 5071 | `spotify-bridge/bridge.py` | strumień audio `stream.wav`, `POST /control/pause` |
-| 5057 | `opensky_proxy.py` | dane ADS-B (OpenSky) z cache |
-| 5063 | `battery_proxy.py` | `GET /api/battery` — procent, napięcie, prąd |
-| 5072 | `fan-control-v3.py` | `GET /api/now` — PWM, RPM, temperatura |
-| 5073 | `fan-monitor.py` | metryki systemowe i obroty obu wentylatorów |
+| Port | Proces | Rola | Wymagane? |
+|------|--------|------|-----------|
+| 8000 | `python3 -m http.server` (`radar-web.service`) | statyczne UI kiosku | tak |
+| 5057 | `opensky_proxy.py` | loty z adsb.fi | tak (loty) |
+| 5070 | `remote-control/server.py` | API panelu: pogoda/tramwaje/pociągi/METAR/klimat, WebSocket pilota | tak |
+| 5063 | `battery_proxy.py` | UPS HAT | tylko ze sprzętem |
+| 5072 | `fan-control-v3.py` | PWM wentylatorów | tylko ze sprzętem |
+| 5073 | `fan-monitor.py` | metryki i obroty | tylko ze sprzętem |
+| 5071 | `spotify-bridge/bridge.py` | Spotify | opcjonalne |
 
 ## Instalacja
 
@@ -65,15 +86,24 @@ UI: skopiuj katalog `kiosk/` na Pi (np. do `/home/pi/fr24/kiosk`) i podmień
 `WorkingDirectory`/`ExecStart` w `services/systemd/radar-web.service` — serwuje
 katalog, w którym leży `lesnica-panel.html`.
 
-Usługi:
+Minimalny zestaw do lotów, pogody i radia:
+
+```bash
+sudo cp services/systemd/{radar-web,opensky-proxy}.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now radar-web opensky-proxy
+python3 services/remote-control/server.py     # albo własny unit dla :5070
+```
+
+Pełny zestaw (z UPS i wentylatorami):
 
 ```bash
 sudo cp services/systemd/*.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now radar-web fan-control battery-proxy opensky-proxy ups-monitor
+sudo systemctl enable --now radar-web opensky-proxy battery-proxy fan-control ups-monitor
 ```
 
-`fan-monitor.py` nie ma unitu — startuje z crontaba użytkownika:
+`fan-monitor.py` startuje z crontaba użytkownika:
 
 ```
 @reboot sleep 30 && cd /home/pi/fr24/services && setsid nohup python3 fan-monitor.py >> fan-monitor.out 2>&1 < /dev/null &
@@ -81,26 +111,29 @@ sudo systemctl enable --now radar-web fan-control battery-proxy opensky-proxy up
 
 Kiosk: Chromium w trybie `--kiosk` na `http://127.0.0.1:8000/lesnica-panel.html`.
 
-## Klucze API (uzupełnij po sklonowaniu)
+## Ścieżki
 
-W repo wartości kluczy są zastąpione placeholderami — wstaw swoje:
+Unity i skrypty mają wpisane `/home/kaczmo/...` (tak jest na urządzeniu, z
+którego powstało to repo). Na nowej instalacji podmień je na własne:
 
-| Plik | Co wstawić |
-|------|-----------|
-| `kiosk/lesnica-panel.html` | `OWM_API_KEY` — OpenWeatherMap (główny klucz pogody) |
-| `kiosk/lesnica-panel.html` | `XWEATHER_CLIENT_ID`, `XWEATHER_CLIENT_SECRET` — pioruny (Xweather) |
-| `kiosk/wx-meteo.js` | `KEY` — ten sam klucz OpenWeatherMap dla prognozy |
-| `services/systemd/opensky-proxy.service` | `OPENSKY_CLIENT_SECRET` (para client_id/secret z OpenSky) |
+```bash
+grep -rl '/home/kaczmo' services | xargs sed -i 's#/home/kaczmo#/home/pi#g'
+```
 
-Kafelki mapy korzystają z publicznego klucza Carto (`cb1_...`) wbudowanego
-w stronę — to klucz publiczny, bez uprawnień do konta.
+## Rzeczy spoza repo
+
+- `ups-monitor.service` uruchamia `/usr/local/bin/ups_shutdown.py` — skrypt
+  decydujący o awaryjnym wyłączeniu przy niskiej baterii, nie jest tu dołączony.
+- Wentylator 1 potrzebuje włączonego sprzętowego PWM w `/boot/firmware/config.txt`:
+  `dtoverlay=pwm,pin=18,func=2`. `fan-control-v3.py` przełącza GPIO13 na PWM1
+  sam (`pinctrl`).
+- Korki (TomTom) są w panelu, ale **domyślnie wyłączone** i wymagają własnego
+  klucza w `~/.tomtom-key`.
 
 ## Uwagi
 
-- Dane lotów pochodzą z OpenSky / adsb.fi (open data), pogoda z Open-Meteo
-  i OpenWeatherMap, kafelki z Carto `dark_all` oraz OpenRailwayMap.
-- Leaflet (`kiosk/leaflet.min.js`) to wersja 1.9 na licencji BSD-2-Clause.
 - Pilot (`:5070/`) nie ma autoryzacji — każdy w tej samej sieci może sterować
   kioskiem. Traktuj to jak urządzenie w zaufanej sieci LAN.
-- `ups-monitor.service` uruchamia `/usr/local/bin/ups_shutdown.py`, który nie
-  jest częścią tego repo (decyduje o awaryjnym wyłączeniu przy niskiej baterii).
+- Leaflet (`kiosk/leaflet.min.js`) to wersja 1.9 na licencji BSD-2-Clause.
+- To snapshot działającej instalacji, nie instalator „od zera" — patrz sekcja
+  „Rzeczy spoza repo".
