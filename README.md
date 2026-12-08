@@ -14,6 +14,7 @@ lotów, pogody i radia nie potrzebujesz żadnego klucza API ani konta.**
 |---------|--------|---------------|
 | Loty (radar ADS-B) | `opendata.adsb.fi` | darmowe, bez klucza |
 | Pogoda, prognoza, wschód/zachód słońca | `api.open-meteo.com` | darmowe, bez klucza |
+| Pogoda — fallback, gdy Open-Meteo zwróci 429 (dobowy limit na IP) | `api.met.no` (MET Norway) | darmowe, bez klucza |
 | Radar opadów | `api.rainviewer.com` | darmowe, bez klucza |
 | Radio internetowe (lista stacji) | Radio Browser (`all.api.radio-browser.info`) | darmowe, bez klucza |
 | Tramwaje i pociągi | `api.zbiorkom.live` (otwarte API, Wrocław/PKP) | darmowe, bez klucza |

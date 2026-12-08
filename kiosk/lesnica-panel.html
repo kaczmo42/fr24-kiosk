@@ -3581,7 +3581,7 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
       WX_COLOR.sun = '#ffd84a';
       const hws = w.hourly.wind_speed_10m ? w.hourly.wind_speed_10m[i] : null, hwg = w.hourly.wind_gusts_10m ? w.hourly.wind_gusts_10m[i] : null, hwd = w.hourly.wind_direction_10m ? w.hourly.wind_direction_10m[i] : null;
       const hwc = windCol(Math.max(hws || 0, 0.8 * (hwg || 0)));
-      const windHtml = hws != null ? '<span class="hr-w" style="color:' + hwc + '" title="Wiatr ' + Math.round(hws) + ' km/h, porywy ' + Math.round(hwg != null ? hwg : hws) + ' km/h">' + windArrow(hwd, 12, hwc) + Math.round(hws) + '<i>km/h</i></span>' : '<span class="hr-w"></span>';
+      const windHtml = hws != null ? '<span class="hr-w" style="color:' + hwc + '" title="Wiatr ' + Math.round(hws) + ' km/h' + (hwg != null ? ', porywy ' + Math.round(hwg) + ' km/h' : '') + '">' + windArrow(hwd, 12, hwc) + Math.round(hws) + '<i>km/h</i></span>' : '<span class="hr-w"></span>';
       rows += '<div class="hr"><span class="hr-t">' + String(t.getHours()).padStart(2, '0') + ':00</span><span class="hr-i">' + icon + '</span>' +
               '<span class="hr-d">' + weatherDesc(code) + '</span>' + windHtml + '<span class="hr-p">' + (pp != null ? pp + '%' : '') + '</span>' +
               '<span class="hr-T">' + Math.round(w.hourly.temperature_2m[i]) + '°</span></div>';
@@ -3686,12 +3686,173 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
           '&daily=sunrise,sunset&timezone=auto&forecast_days=3', 8000);
         if (res.ok) j = await res.json();
       } catch (e) {}
+      if (!j) j = await metnoSunDaily();   // open-meteo 429 -> wschód/zachód z MET Norway
       if (!j) return;
       sunCache = { key: sunKey(), t: Date.now(), d: j.daily.time.map((_, i) => ({ r: String(j.daily.sunrise[i]).slice(11, 16), s: String(j.daily.sunset[i]).slice(11, 16) })) };
       applySun();
     } catch (e) {}
   }
 
+
+  /* ---- Fallback pogody: MET Norway (api.met.no — bez klucza, CORS otwarty) ----
+     api.open-meteo.com ma dobowy limit zapytań na adres IP i potrafi zwrócić
+     429 na całą dobę. Wtedy bierzemy te same dane z MET Norway i podajemy je
+     w formacie odpowiedzi open-meteo, więc ikony, opisy WMO i układy ekranów
+     działają bez żadnych zmian. MET Norway nie publikuje porywów ani
+     prawdopodobieństwa opadu w tej prognozie — porywy pomijamy, a szansę
+     opadu szacujemy z sumy opadu (patrz H.precipitation_probability). */
+  const METNO_FORECAST = 'https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=';
+  const METNO_SUN = 'https://api.met.no/weatherapi/sunrise/3.0/sun?lat=';
+
+  function mtPad(n){ return String(n).padStart(2, '0'); }
+  function mtStamp(d, withTime){
+    const day = d.getFullYear() + '-' + mtPad(d.getMonth() + 1) + '-' + mtPad(d.getDate());
+    return withTime ? day + 'T' + mtPad(d.getHours()) + ':' + mtPad(d.getMinutes()) : day;
+  }
+  // symbol_code MET Norway -> kod WMO (ten sam, którego używa open-meteo)
+  function mtWmo(symbol){
+    const c = String(symbol || '').replace(/_(day|night|polartwilight)$/, '');
+    if (/thunder/.test(c)) return 95;
+    if (/sleet/.test(c)) return /heavy/.test(c) ? 67 : 66;
+    if (/snow/.test(c)) return /heavy/.test(c) ? 75 : (/showers/.test(c) ? 85 : (/light/.test(c) ? 71 : 73));
+    if (/rain/.test(c)) return /heavy/.test(c) ? 65 : (/showers/.test(c) ? 80 : (/light/.test(c) ? 51 : 61));
+    if (c === 'fog') return 45;
+    if (c === 'clearsky') return 0;
+    if (c === 'fair') return 1;
+    if (c === 'partlycloudy') return 2;
+    return 3;
+  }
+  async function mtSunDay(dateStr){
+    const r = await fetchWithTimeout(METNO_SUN + HOME.lat + '&lon=' + HOME.lon + '&date=' + dateStr + '&offset=%2B01:00', 7000);
+    if (!r.ok) throw new Error('met.no sun HTTP ' + r.status);
+    const j = await r.json();
+    const p = j.properties || {};
+    const cut = (o) => (o && o.time ? String(o.time).slice(0, 16) : null);
+    return { sunrise: cut(p.sunrise), sunset: cut(p.sunset) };
+  }
+  async function metnoSunDaily(){
+    const days = [0, 1, 2].map(i => { const d = new Date(); d.setDate(d.getDate() + i); return mtStamp(d, false); });
+    const got = await Promise.all(days.map(d => mtSunDay(d).catch(() => null)));
+    return {
+      daily: {
+        time: days,
+        // gdy MET Norway nie poda wschodu/zachodu (np. błąd sieci), zostaje
+        // przybliżenie dla Polski — lepsze niż NaN w łuku słońca
+        sunrise: got.map((g, i) => (g && g.sunrise) || (days[i] + 'T07:30')),
+        sunset: got.map((g, i) => (g && g.sunset) || (days[i] + 'T15:45'))
+      }
+    };
+  }
+  async function fetchWeatherFromMetno(){
+    const res = await fetchWithTimeout(METNO_FORECAST + HOME.lat + '&lon=' + HOME.lon, 9000);
+    if (!res.ok) throw new Error('met.no HTTP ' + res.status);
+    const d = await res.json();
+    const ts = (d.properties && d.properties.timeseries) || [];
+    if (!ts.length) throw new Error('met.no: pusta prognoza');
+
+    const sun = await metnoSunDaily().catch(() => null);
+    const sunRise = {}, sunSet = {};
+    if (sun){
+      sun.daily.time.forEach((day, i) => {
+        sunRise[day] = new Date(sun.daily.sunrise[i]).getTime();
+        sunSet[day] = new Date(sun.daily.sunset[i]).getTime();
+      });
+    }
+
+    const steps = ts.map(s => {
+      const inst = (s.data.instant && s.data.instant.details) || {};
+      const nx = s.data.next_1_hours || s.data.next_6_hours || {};
+      const det = nx.details || {};
+      const sym = (nx.summary && nx.summary.symbol_code) || '';
+      return {
+        t: new Date(s.time),
+        temp: inst.air_temperature,
+        feels: inst.apparent_air_temperature,
+        rh: inst.relative_humidity,
+        cl: inst.cloud_area_fraction,
+        spd: inst.wind_speed != null ? Math.round(inst.wind_speed * 3.6) : null,
+        dir: inst.wind_from_direction,
+        pr: det.precipitation_amount != null ? det.precipitation_amount : 0,
+        press: inst.air_pressure_at_sea_level,
+        code: mtWmo(sym)
+      };
+    }).filter(s => s.temp != null);
+    if (!steps.length) throw new Error('met.no: brak temperatury');
+
+    // ciąg godzinowy od północy dziś przez 3 doby; po ~54 h met.no podaje już
+    // co 6 h, więc brakujące godziny trzymają ostatnią znaną wartość
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const H = { time: [], temperature_2m: [], weather_code: [], precipitation_probability: [],
+                is_day: [], wind_speed_10m: [], wind_direction_10m: [], cloud_cover: [],
+                relative_humidity_2m: [], precipitation: [] };
+    const perDay = {};
+    let k = 0;
+    for (let i = 0; i < 72; i++){
+      const t = new Date(start.getTime() + i * 3600000);
+      while (k + 1 < steps.length && steps[k + 1].t.getTime() <= t.getTime()) k++;
+      const st = steps[k];
+      const day = mtStamp(t, false);
+      const r = sunRise[day], sn = sunSet[day];
+      const isDay = (r && sn) ? (t.getTime() >= r && t.getTime() <= sn ? 1 : 0)
+                             : (t.getHours() >= 7 && t.getHours() < 17 ? 1 : 0);
+      const prob = st.pr > 0 ? Math.min(95, Math.round(30 + st.pr * 30)) : 0;
+      H.time.push(mtStamp(t, true));
+      H.temperature_2m.push(st.temp);
+      H.weather_code.push(st.code);
+      H.is_day.push(isDay);
+      H.wind_speed_10m.push(st.spd);
+      H.wind_direction_10m.push(st.dir);
+      H.cloud_cover.push(st.cl);
+      H.relative_humidity_2m.push(st.rh);
+      H.precipitation.push(st.pr);
+      H.precipitation_probability.push(prob);
+      if (!perDay[day]) perDay[day] = { max: -99, min: 99, pop: 0, wmax: 0, pr: 0, noonCode: null, dir: null };
+      const p = perDay[day];
+      p.max = Math.max(p.max, st.temp);
+      p.min = Math.min(p.min, st.temp);
+      p.pop = Math.max(p.pop, prob);
+      if (st.spd != null) p.wmax = Math.max(p.wmax, st.spd);
+      p.pr += st.pr;
+      if (t.getHours() === 12){ p.noonCode = st.code; p.dir = st.dir; }
+    }
+
+    const days = [0, 1, 2].map(i => mtStamp(new Date(start.getTime() + i * 86400000), false));
+    const fb = perDay[days[0]] || { max: steps[0].temp, min: steps[0].temp, pop: 0, wmax: steps[0].spd, dir: steps[0].dir, noonCode: steps[0].code };
+    const dayOf = (day) => perDay[day] || fb;
+    const c0 = steps[0];
+    const now = new Date();
+    const curIdx = Math.max(0, Math.min(H.time.length - 1, Math.round((now - start) / 3600000)));
+
+    return {
+      utc_offset_seconds: 0,
+      current: {
+        time: mtStamp(now, true),
+        temperature_2m: c0.temp,
+        apparent_temperature: c0.feels != null ? c0.feels : c0.temp,
+        relative_humidity_2m: c0.rh,
+        wind_speed_10m: c0.spd,
+        wind_direction_10m: c0.dir,
+        weather_code: c0.code,
+        is_day: H.is_day[curIdx],
+        cloud_cover: c0.cl,
+        pressure_msl: c0.press,
+        precipitation: c0.pr
+      },
+      hourly: H,
+      daily: {
+        time: days,
+        weather_code: days.map(x => dayOf(x).noonCode != null ? dayOf(x).noonCode : 3),
+        temperature_2m_max: days.map(x => Math.round(dayOf(x).max * 10) / 10),
+        temperature_2m_min: days.map(x => Math.round(dayOf(x).min * 10) / 10),
+        precipitation_probability_max: days.map(x => dayOf(x).pop),
+        precipitation_sum: days.map(x => Math.round(dayOf(x).pr * 10) / 10),
+        sunrise: days.map((x, i) => (sun && sun.daily.sunrise[i]) || (x + 'T07:30')),
+        sunset: days.map((x, i) => (sun && sun.daily.sunset[i]) || (x + 'T15:45')),
+        wind_speed_10m_max: days.map(x => Math.round(dayOf(x).wmax || 0)),
+        wind_direction_10m_dominant: days.map(x => dayOf(x).dir != null ? dayOf(x).dir : 0)
+      }
+    };
+  }
 
   async function fetchWeather(){
     const el = document.getElementById('weather-widget');
@@ -3709,8 +3870,13 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
         if (!res.ok) throw new Error('HTTP ' + res.status);
         w = await res.json();
       } catch (omErr){
-        showToast('Pogoda: Open-Meteo chwilowo niedostępny.');
-        return;
+        // Open-Meteo ma dobowy limit na IP — wtedy MET Norway (też bez klucza)
+        try {
+          w = await fetchWeatherFromMetno();
+        } catch (metErr){
+          showToast('Pogoda: źródła chwilowo niedostępne.');
+          return;
+        }
       }
       try {   // zachmurzenie: mediana z kilku modeli (aktualnie, godzinowo i dziennie) zamiast jednego
         if (window.WxBlend) await WxBlend.patch(HOME.lat, HOME.lon, w);
@@ -3766,11 +3932,11 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
             '<div class="wn-sky">' + weatherDesc(cur.weather_code) + '</div>' +
             '</div>' +
           (function(){
-            var ws = cur.wind_speed_10m || 0, gs = cur.wind_gusts_10m || 0, nc = function(c){ return c === '#9fb3c1' ? '#f2f7fa' : c; }, cw = nc(windCol(Math.max(ws, 0.8 * gs))), cg = nc(windCol(0.8 * gs));
+            var ws = cur.wind_speed_10m || 0, gh = (cur.wind_gusts_10m != null ? cur.wind_gusts_10m : null), gs = gh || 0, nc = function(c){ return c === '#9fb3c1' ? '#f2f7fa' : c; }, cw = nc(windCol(Math.max(ws, 0.8 * gs))), cg = nc(windCol(0.8 * gs));
             return '<div class="wn-tiles">' +
               '<div class="wn-tile"><div class="tl">odczuwalna</div><div class="tv">' + Math.round(cur.apparent_temperature) + '°</div></div>' +
               '<div class="wn-tile"><div class="tl">wiatr</div><div class="tv" style="color:' + cw + '">' + windArrow(cur.wind_direction_10m, 17, cw) + Math.round(ws) + '<small>km/h</small></div></div>' +
-              '<div class="wn-tile"><div class="tl">porywy</div><div class="tv" style="color:' + cg + '">' + Math.round(gs) + '<small>km/h</small></div></div>' +
+              '<div class="wn-tile"><div class="tl">porywy</div><div class="tv" style="color:' + cg + '">' + (gh != null ? Math.round(gh) + '<small>km/h</small>' : '—') + '</div></div>' +
             '</div>';
           })() +
           '<div class="wn-strip">' +
@@ -3794,7 +3960,7 @@ L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.
         '<div class="weather-days">' +
           days.map(d =>
             '<div class="weather-day" title="' + d.desc + ' (kod WMO ' + d.code + ')">' +
-              '<div class="d">' + d.label + (d.wind != null ? '<span class="wdw" style="color:' + windCol(Math.max(d.wind, 0.8 * (d.gust || 0))) + '" title="Wiatr maks. ' + d.wind + ' km/h, porywy do ' + d.gust + ' km/h">' + windArrow(d.wdir, 13, windCol(Math.max(d.wind, 0.8 * (d.gust || 0)))) + d.wind + '<small>km/h</small></span>' : '') + '</div>' +
+              '<div class="d">' + d.label + (d.wind != null ? '<span class="wdw" style="color:' + windCol(Math.max(d.wind, 0.8 * (d.gust || 0))) + '" title="Wiatr maks. ' + d.wind + ' km/h' + (d.gust != null ? ', porywy do ' + d.gust + ' km/h' : '') + '">' + windArrow(d.wdir, 13, windCol(Math.max(d.wind, 0.8 * (d.gust || 0)))) + d.wind + '<small>km/h</small></span>' : '') + '</div>' +
               '<div class="i">' + d.icon + '</div>' +
               '<div class="t"><span class="max">' + d.max + '°</span> <span class="min">' + d.min + '°</span></div>' +
               '<div class="p">' + DROP_SVG + ' ' + d.precip + '%</div>' +
