@@ -6234,7 +6234,10 @@ function selectStation(idx){
 </div>
 <script>
 (function initSpotifyPanel(){
-  const BR = 'http://127.0.0.1:5071';
+  // Host, z ktorego otwarto panel: na kiosku 127.0.0.1, z laptopa adres Pi.
+  // Dzieki temu mostek i strona logowania dzialaja tez zdalnie.
+  const HOST = (location.hostname && location.hostname !== 'localhost') ? location.hostname : '127.0.0.1';
+  const BR = 'http://' + HOST + ':5071';
   const btn = document.getElementById('radio-spotify-toggle');
   const ov = document.getElementById('spotify-overlay');
   if (!btn || !ov) return;
@@ -6264,7 +6267,7 @@ function selectStation(idx){
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const artists = (o) => (o && o.artists ? o.artists.map(a => a.name).join(', ') : '');
   const msg = (h) => { list.innerHTML = '<div class="sp-msg">' + h + '</div>'; };
-  const LOGIN_URL = 'http://FlightRadar24.local:5070/spotify/login';
+  const LOGIN_URL = 'http://' + HOST + ':5070/spotify/login';
   function say(h, ms){ toast.innerHTML = h; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, ms || 6000); }
   function pickImg(imgs, want){
     if (!imgs || !imgs.length) return '';
@@ -6277,7 +6280,12 @@ function selectStation(idx){
   const heartable = (uri) => /^spotify:(track|album):/.test(uri || '');
 
   async function api(path){
-    const r = await fetch(BR + '/api/' + path);
+    let r;
+    try {
+      r = await fetch(BR + '/api/' + path);
+    } catch (netErr){
+      const e = new Error('brak polaczenia z mostkiem ' + BR); e.offline = true; throw e;
+    }
     if (r.status === 401){ const e = new Error('login'); e.login = true; throw e; }
     if (r.status === 204) return null;
     const j = await r.json().catch(() => null);
@@ -6321,7 +6329,20 @@ function selectStation(idx){
   }
 
   function showLogin(){
-    msg('Nie jesteś zalogowany w Spotify.<br>Na telefonie lub komputerze (ta sama sieć) otwórz:<br><code>' + LOGIN_URL + '</code><br>i wykonaj dwa kroki ze strony.<br><br><button class="sp-pill" id="sp-retry">Sprawdź ponownie</button>');
+    msg('Nie jesteś zalogowany w Spotify.<br>' +
+        '<a class="sp-pill" href="' + LOGIN_URL + '" target="_blank" rel="noopener">Otwórz ekran logowania</a>' +
+        '<br><small>' + LOGIN_URL + '<br>Stronę serwuje mostek (' + BR + ') — musi działać ' +
+        'services/spotify-bridge/bridge.py.</small><br><br>' +
+        '<button class="sp-pill" id="sp-retry">Sprawdź ponownie</button>');
+    const rb = $('sp-retry'); if (rb) rb.onclick = () => render();
+  }
+
+  function showOffline(){
+    msg('Brak połączenia z mostkiem Spotify.<br><code>' + BR + '</code><br>' +
+        '<small>Na stacji uruchom <code>python3 services/spotify-bridge/bridge.py</code> ' +
+        '(wymaga librespot i jednorazowego logowania Spotify). ' +
+        'Radio internetowe działa bez tego.</small><br><br>' +
+        '<button class="sp-pill" id="sp-retry">Spróbuj ponownie</button>');
     const rb = $('sp-retry'); if (rb) rb.onclick = () => render();
   }
 
@@ -6396,6 +6417,7 @@ function selectStation(idx){
       renderSearch();
     } catch (e){
       if (e.login) return showLogin();
+      if (e.offline) return showOffline();
       msg('Błąd wyszukiwania: ' + esc(e.message));
     }
   }
@@ -6467,6 +6489,7 @@ function selectStation(idx){
       if (detail) checkSaved(items.map((r) => r.uri));
     } catch (e){
       if (e.login) return showLogin();
+      if (e.offline) return showOffline();
       msg('Błąd: ' + esc(e.message));
     }
   }
@@ -6908,7 +6931,16 @@ function selectStation(idx){
   let busy = false;
   b.addEventListener('click', async () => {
     if (busy) return; busy = true; b.style.opacity = '0.6';
-    try { await fetch('http://127.0.0.1:5070/qobuz/open', { method: 'POST' }); } catch (e) {}
+    const qbHost = (location.hostname && location.hostname !== 'localhost') ? location.hostname : '127.0.0.1';
+    let ok = false;
+    try {
+      const r = await fetch('http://' + qbHost + ':5070/qobuz/open', { method: 'POST' });
+      ok = r.ok;
+    } catch (e) { ok = false; }
+    if (!ok){
+      // brak usługi :5070 albo skryptu qobuz-app.sh — pokazujemy ekran logowania Qobuz
+      window.open('https://play.qobuz.com/login', '_blank', 'noopener');
+    }
     setTimeout(() => { busy = false; b.style.opacity = ''; }, 2500);
   });
 })();

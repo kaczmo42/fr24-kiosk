@@ -29,6 +29,19 @@ Moduł `services/spotify-bridge/` jest **opcjonalny** — wymaga darmowego konta
 Spotify, `librespot` i logowania OAuth. Radio działa bez niego; wpis „Spotify"
 usunięto z listy stacji, żeby nic nie wisiało martwe.
 
+### Spotify i Qobuz (opcjonalne)
+
+- **Spotify** — przycisk otwiera panel biblioteki. Gdy nie ma logowania, panel
+  pokazuje ekran z klikalnym linkiem `<adres-stacji>:5070/spotify/login`
+  (stronę serwuje mostek z `services/spotify-bridge/`). Gdy mostek nie działa,
+  pojawia się komunikat, jak go uruchomić — zamiast pustej listy z błędem.
+- **Qobuz** — przycisk woła `/qobuz/open` na `:5070` (skrypt `qobuz-app.sh`
+  nie jest częścią repo). Gdy to nie odpowiada, otwiera ekran logowania
+  `https://play.qobuz.com/login`.
+
+Oba adresy liczone są od hosta, z którego otwarto panel (na kiosku
+`127.0.0.1`, z laptopa — adres Raspberry Pi).
+
 ## Sprzęt (opcjonalny poza samym Pi)
 
 - Raspberry Pi (Raspberry Pi OS) z ekranem kioskowym ~1280×400
