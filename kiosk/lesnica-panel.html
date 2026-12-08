@@ -786,8 +786,11 @@
   #radio-vu-wrap canvas{ height:44px; width:100%; }
   #bluetooth-panel{ top:72px; right:442px; left:auto; width:400px; background:#0B0F14; border:1px solid #1F3340; border-radius:22px; box-shadow:0 8px 24px rgba(21,36,59,.18); z-index:720; }
   /* sterowanie mapą */
-  #controls{ right:auto; left:calc(358px + (100% - 786px) / 2); bottom:30px; transform:translateX(-50%); gap:8px; padding:6px; border-radius:32px; background:#0B0F14; border:1px solid #1F3340; }
-  .ctl-btn{ width:46px; height:46px; border-radius:23px; background:#141A22; color:#E6F1F5; border:0; font-size:22px; }
+  /* Repo: belka przycisków mniejsza — przy 1280 px mieści się w całości między
+     kafelkiem pogody a panelem radia (wcześniej nachodziła na oba po 12 px). */
+  #controls{ right:auto; left:calc(358px + (100% - 786px) / 2); bottom:22px; transform:translateX(-50%); gap:6px; padding:5px; border-radius:26px; background:#0B0F14; border:1px solid #1F3340; }
+  .ctl-btn{ width:42px; height:42px; border-radius:21px; background:#141A22; color:#E6F1F5; border:0; font-size:20px; }
+  .ctl-btn.small{ font-size:17px; }
   #toast{ bottom:84px; background:#E6F1F5; color:#0B0F14; }
 
   #radio-logo-wrap{ display:none !important; }
